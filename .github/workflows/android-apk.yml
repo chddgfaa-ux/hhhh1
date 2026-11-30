@@ -1,99 +1,103 @@
 name: Build Prime Voice APK
 
 on:
-  push:
-    branches: [ "main" ]
   workflow_dispatch:
+  push:
+    branches: [ main, master ]
 
 permissions:
   contents: read
 
+concurrency:
+  group: prime-voice-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-
+    timeout-minutes: 30
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Checkout source
+        uses: actions/checkout@v5
 
-      - name: Extract ZIP files (including nested ZIP)
-        shell: bash
-        run: |
-          set -e
-          mkdir -p extracted
-          OUTER_ZIP="$(find . -maxdepth 2 -type f -iname '*.zip' -not -path './extracted/*' | head -n 1)"
-          if [ -z "$OUTER_ZIP" ]; then
-            echo "ERROR: No project ZIP found in repository root."
-            exit 1
-          fi
-          echo "Outer ZIP: $OUTER_ZIP"
-          unzip -oq "$OUTER_ZIP" -d extracted
-
-          for level in 1 2 3 4; do
-            mapfile -t ZIPS < <(find extracted -type f -iname '*.zip' | sort)
-            if [ "${#ZIPS[@]}" -eq 0 ]; then
-              break
-            fi
-            for z in "${ZIPS[@]}"; do
-              dest="${z%.zip}_contents"
-              mkdir -p "$dest"
-              echo "Extracting nested archive: $z"
-              unzip -oq "$z" -d "$dest"
-            done
-          done
-
-      - name: Locate Android Gradle project
-        shell: bash
-        run: |
-          set -e
-          SETTINGS_FILE="$(find extracted -type f \( -name 'settings.gradle' -o -name 'settings.gradle.kts' \) | head -n 1)"
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: No settings.gradle(.kts) found after extracting ZIP archives."
-            find extracted -maxdepth 7 -type f | head -n 200
-            exit 1
-          fi
-          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Android project found at: $PROJECT_DIR"
-          ls -la "$PROJECT_DIR"
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Use preinstalled Android SDK
-        shell: bash
-        run: |
-          set -e
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          test -d "$ANDROID_HOME"
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
-          if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found in preinstalled Android SDK."
-            find "$ANDROID_HOME" -maxdepth 4 -type f | head -n 100
-            exit 1
-          fi
-          echo "Using sdkmanager: $SDKMANAGER"
-          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses || true
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK 35
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses || sdkmanager --licenses < /dev/null
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.9'
+          cache-disabled: false
 
-      - name: Build APK
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: gradle :app:assembleDebug
+      - name: Configure persistent signing key (optional but recommended)
+        env:
+          PV_KEYSTORE_BASE64: ${{ secrets.PV_KEYSTORE_BASE64 }}
+          PV_KEYSTORE_PASSWORD: ${{ secrets.PV_KEYSTORE_PASSWORD }}
+          PV_KEY_ALIAS: ${{ secrets.PV_KEY_ALIAS }}
+          PV_KEY_PASSWORD: ${{ secrets.PV_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${PV_KEYSTORE_BASE64:-}" ]]; then
+            test -n "${PV_KEYSTORE_PASSWORD:-}" && test -n "${PV_KEY_ALIAS:-}" && test -n "${PV_KEY_PASSWORD:-}"
+            echo "$PV_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/primevoice-ci.jks"
+            echo "PV_KEYSTORE_PATH=$RUNNER_TEMP/primevoice-ci.jks" >> "$GITHUB_ENV"
+            echo "PV_KEYSTORE_PASSWORD=$PV_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "PV_KEY_ALIAS=$PV_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "PV_KEY_PASSWORD=$PV_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "Persistent signing key configured."
+          else
+            echo "WARNING: No persistent keystore secrets configured; GitHub debug APK will use runner-local debug key and may require uninstall before updating." >&2
+          fi
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - name: Verify source invariants
+        run: bash scripts/verify-source.sh
+
+      - name: Build debug APK
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Verify APK package, Shizuku provider and DEX
+        run: bash scripts/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Build safe-mode release APK (R8 shrink-only + resource shrinking)
+        run: gradle --no-daemon --stacktrace :app:assembleRelease
+
+      - name: Verify release APK package, Shizuku provider and DEX
+        run: bash scripts/verify-apk.sh app/build/outputs/apk/release/app-release.apk
+
+      - name: Record build metadata
+        if: success()
+        run: |
+          mkdir -p build-reports
+          {
+            echo "Commit: $GITHUB_SHA"
+            echo "Run: $GITHUB_RUN_ID"
+            echo "Built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "DEBUG APK SHA256:"
+            sha256sum app/build/outputs/apk/debug/app-debug.apk
+            echo "RELEASE APK SHA256:"
+            sha256sum app/build/outputs/apk/release/app-release.apk
+          } > build-reports/BUILD_METADATA.txt
+
+      - name: Upload verified debug and release APKs
+        uses: actions/upload-artifact@v5
+        if: success()
         with:
-          name: Prime-Voice-debug-apk
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          name: Prime-Voice-v47.52-apks
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/app-release.apk
+            build-reports/BUILD_METADATA.txt
           if-no-files-found: error
+          retention-days: 14
