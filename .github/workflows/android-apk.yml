@@ -23,7 +23,7 @@ jobs:
       - name: Extract Prime Voice source archive
         run: |
           set -euo pipefail
-          ZIP="PrimeVoice-v1_9-Injector-v47_56-MediaCapture-Experimental.zip"
+          ZIP="PrimeVoice-v1_9-Injector-v47_59-Independent-Injection.zip"
           test -f "$ZIP" || { echo "Missing source archive: $ZIP" >&2; exit 1; }
           mkdir -p "$RUNNER_TEMP/primevoice-source"
           unzip -q "$ZIP" -d "$RUNNER_TEMP/primevoice-source"
