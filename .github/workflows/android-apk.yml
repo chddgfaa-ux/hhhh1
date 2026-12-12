@@ -22,20 +22,25 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v5
 
+      # Extract the complete Prime Voice project ZIP
       - name: Extract Prime Voice source ZIP
         run: |
           set -euo pipefail
 
           ZIP="PrimeVoice-v1_9-Injector-v47_55-GitHub-Ready.zip"
 
+          echo "Checking source ZIP..."
+
           if [[ ! -f "$ZIP" ]]; then
-            echo "ERROR: Source ZIP not found: $ZIP"
+            echo "ERROR: Source ZIP not found!"
             ls -la
             exit 1
           fi
 
-          echo "Extracting Prime Voice source..."
-          unzip -o "$ZIP" -d "$GITHUB_WORKSPACE"
+          echo "Extracting Prime Voice project..."
+
+          # Keep the workflow from the repository unchanged.
+          unzip -o "$ZIP" -d "$GITHUB_WORKSPACE" -x '.github/*'
 
           echo "Checking required project files..."
 
@@ -45,7 +50,7 @@ jobs:
           test -f scripts/verify-source.sh
           test -f scripts/verify-apk.sh
 
-          echo "Prime Voice source extraction successful."
+          echo "Prime Voice source extraction successful!"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -102,7 +107,7 @@ jobs:
 
             echo "Persistent signing key configured."
           else
-            echo "WARNING: No persistent keystore secrets configured; GitHub debug APK will use runner-local debug key and may require uninstall before updating." >&2
+            echo "WARNING: No persistent keystore secrets configured; using runner-local debug key." >&2
           fi
 
       - name: Verify source invariants
@@ -131,10 +136,8 @@ jobs:
             echo "Commit: $GITHUB_SHA"
             echo "Run: $GITHUB_RUN_ID"
             echo "Built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-
             echo "DEBUG APK SHA256:"
             sha256sum app/build/outputs/apk/debug/app-debug.apk
-
             echo "RELEASE APK SHA256:"
             sha256sum app/build/outputs/apk/release/app-release.apk
           } > build-reports/BUILD_METADATA.txt
