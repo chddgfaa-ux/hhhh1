@@ -23,7 +23,7 @@ jobs:
       - name: Extract Prime Voice source archive
         run: |
           set -euo pipefail
-          ZIP="PrimeVoice-v1_9-Injector-v47_56-MediaCapture-Experimental.zip"
+          ZIP="PrimeVoice-v1_9-Injector-v47_58-Spotify-Output-Modes.zip"
           test -f "$ZIP" || { echo "Missing source archive: $ZIP" >&2; exit 1; }
           mkdir -p "$RUNNER_TEMP/primevoice-source"
           unzip -q "$ZIP" -d "$RUNNER_TEMP/primevoice-source"
@@ -41,10 +41,8 @@ jobs:
       - name: Install Android SDK 35
         run: |
           set -euo pipefail
-
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           echo "Android SDK root: $SDK_ROOT"
-
           SDKM="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
           if [[ -z "$SDKM" ]]; then
             echo "ERROR: sdkmanager not found under $SDK_ROOT/cmdline-tools" >&2
@@ -52,7 +50,6 @@ jobs:
             ls -la "$SDK_ROOT/cmdline-tools" || true
             exit 1
           fi
-
           echo "Using sdkmanager: $SDKM"
           yes | "$SDKM" --licenses || true
           "$SDKM" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
@@ -116,7 +113,7 @@ jobs:
         uses: actions/upload-artifact@v5
         if: success()
         with:
-          name: Prime-Voice-v47.56-apks
+          name: Prime-Voice-v47.58-apks
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/release/app-release.apk
