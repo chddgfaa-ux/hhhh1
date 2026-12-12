@@ -31,9 +31,23 @@ jobs:
       - name: Install Android SDK 35
         run: |
           set -euo pipefail
-          SDKM=/usr/local/lib/android/sdk/cmdline-tools/16.0/bin/sdkmanager
-          test -x "$SDKM"
+
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+
+          echo "Android SDK root: $SDK_ROOT"
+
+          SDKM="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+
+          if [[ -z "$SDKM" ]]; then
+            echo "ERROR: sdkmanager not found!"
+            ls -R "$SDK_ROOT/cmdline-tools" || true
+            exit 1
+          fi
+
+          echo "Using sdkmanager: $SDKM"
+
           yes | "$SDKM" --licenses || true
+
           "$SDKM" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle 8.9
