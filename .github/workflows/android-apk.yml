@@ -22,6 +22,31 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v5
 
+      - name: Extract Prime Voice source ZIP
+        run: |
+          set -euo pipefail
+
+          ZIP="PrimeVoice-v1_9-Injector-v47_55-GitHub-Ready.zip"
+
+          if [[ ! -f "$ZIP" ]]; then
+            echo "ERROR: Source ZIP not found: $ZIP"
+            ls -la
+            exit 1
+          fi
+
+          echo "Extracting Prime Voice source..."
+          unzip -o "$ZIP" -d "$GITHUB_WORKSPACE"
+
+          echo "Checking required project files..."
+
+          test -f app/build.gradle.kts
+          test -f settings.gradle.kts
+          test -f build.gradle.kts
+          test -f scripts/verify-source.sh
+          test -f scripts/verify-apk.sh
+
+          echo "Prime Voice source extraction successful."
+
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
@@ -64,13 +89,17 @@ jobs:
           PV_KEY_PASSWORD: ${{ secrets.PV_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+
           if [[ -n "${PV_KEYSTORE_BASE64:-}" ]]; then
             test -n "${PV_KEYSTORE_PASSWORD:-}" && test -n "${PV_KEY_ALIAS:-}" && test -n "${PV_KEY_PASSWORD:-}"
+
             echo "$PV_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/primevoice-ci.jks"
+
             echo "PV_KEYSTORE_PATH=$RUNNER_TEMP/primevoice-ci.jks" >> "$GITHUB_ENV"
             echo "PV_KEYSTORE_PASSWORD=$PV_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "PV_KEY_ALIAS=$PV_KEY_ALIAS" >> "$GITHUB_ENV"
             echo "PV_KEY_PASSWORD=$PV_KEY_PASSWORD" >> "$GITHUB_ENV"
+
             echo "Persistent signing key configured."
           else
             echo "WARNING: No persistent keystore secrets configured; GitHub debug APK will use runner-local debug key and may require uninstall before updating." >&2
@@ -94,13 +123,18 @@ jobs:
       - name: Record build metadata
         if: success()
         run: |
+          set -euo pipefail
+
           mkdir -p build-reports
+
           {
             echo "Commit: $GITHUB_SHA"
             echo "Run: $GITHUB_RUN_ID"
             echo "Built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
             echo "DEBUG APK SHA256:"
             sha256sum app/build/outputs/apk/debug/app-debug.apk
+
             echo "RELEASE APK SHA256:"
             sha256sum app/build/outputs/apk/release/app-release.apk
           } > build-reports/BUILD_METADATA.txt
