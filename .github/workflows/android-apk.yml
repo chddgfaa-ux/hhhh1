@@ -17,19 +17,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Checkout workflow repository
+      - name: Checkout source
         uses: actions/checkout@v5
 
-      - name: Download v47.60 source archive from GitHub Release
+      - name: Extract Prime Voice source archive
         run: |
           set -euo pipefail
-          ZIP="PrimeVoice-v1_9-Injector-v47_60-Spotify-Permission-Fix.zip"
-          URL="https://github.com/chddgfaa-ux/hhhh1/releases/download/v1.9-v47.60/$ZIP"
-          curl --fail --location --retry 3 --retry-delay 2 "$URL" --output "$RUNNER_TEMP/$ZIP"
-          echo "2e86fed3ccc0cfa2abd4af686893668c2ef939b2e4843ee6ae26d8d4dc35feb8  $RUNNER_TEMP/$ZIP" | sha256sum --check
+          mapfile -t SOURCE_ZIPS < <(find . -maxdepth 1 -type f -name 'PrimeVoice-*-Patched.zip' -printf '%f\n' | sort -V)
+          if [[ ${#SOURCE_ZIPS[@]} -eq 0 ]]; then
+            echo "Missing source archive: expected PrimeVoice-*-Patched.zip in repository root" >&2
+            exit 1
+          fi
+          ZIP="${SOURCE_ZIPS[${#SOURCE_ZIPS[@]}-1]}"
+          echo "Using newest versioned source archive: $ZIP"
           mkdir -p "$RUNNER_TEMP/primevoice-source"
-          unzip -q "$RUNNER_TEMP/$ZIP" -d "$RUNNER_TEMP/primevoice-source"
-          rsync -a --exclude='.git/' --exclude='.github/' "$RUNNER_TEMP/primevoice-source/" "$GITHUB_WORKSPACE/"
+          unzip -q "$ZIP" -d "$RUNNER_TEMP/primevoice-source"
+          rsync -a --exclude='.git/' "$RUNNER_TEMP/primevoice-source/" "$GITHUB_WORKSPACE/"
           test -f app/build.gradle.kts
           test -f scripts/verify-source.sh
           test -f scripts/verify-apk.sh
@@ -118,7 +121,7 @@ jobs:
         uses: actions/upload-artifact@v5
         if: success()
         with:
-          name: Prime-Voice-v47.60-apks
+          name: Prime-Voice-apks
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/release/app-release.apk
