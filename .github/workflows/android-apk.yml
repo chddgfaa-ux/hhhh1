@@ -23,16 +23,24 @@ jobs:
       - name: Extract Prime Voice source archive
         run: |
           set -euo pipefail
-          mapfile -t SOURCE_ZIPS < <(find . -maxdepth 1 -type f -name 'PrimeVoice-*-Patched.zip' -printf '%f\n' | sort -V)
+          REPO_WORKFLOW="$RUNNER_TEMP/repository-android-apk.yml"
+          mkdir -p "$RUNNER_TEMP"
+          cp .github/workflows/android-apk.yml "$REPO_WORKFLOW"
+          mapfile -t SOURCE_ZIPS < <(find . -maxdepth 1 -type f -name 'PrimeVoice*.zip' -printf '%f\n' | sort -V)
           if [[ ${#SOURCE_ZIPS[@]} -eq 0 ]]; then
-            echo "Missing source archive: expected PrimeVoice-*-Patched.zip in repository root" >&2
+            echo "Missing source archive: expected a PrimeVoice*.zip source archive in repository root" >&2
             exit 1
           fi
           ZIP="${SOURCE_ZIPS[${#SOURCE_ZIPS[@]}-1]}"
           echo "Using newest versioned source archive: $ZIP"
           mkdir -p "$RUNNER_TEMP/primevoice-source"
           unzip -q "$ZIP" -d "$RUNNER_TEMP/primevoice-source"
-          rsync -a --exclude='.git/' "$RUNNER_TEMP/primevoice-source/" "$GITHUB_WORKSPACE/"
+          rsync -a --delete --exclude='.git/' "$RUNNER_TEMP/primevoice-source/" "$GITHUB_WORKSPACE/"
+          if ! cmp -s "$REPO_WORKFLOW" .github/workflows/android-apk.yml; then
+            echo "ERROR: The source ZIP contains a different GitHub workflow. Commit the ZIP's .github/workflows/android-apk.yml to the repository in a separate source-control change, then rerun." >&2
+            diff -u "$REPO_WORKFLOW" .github/workflows/android-apk.yml || true
+            exit 1
+          fi
           test -f app/build.gradle.kts
           test -f scripts/verify-source.sh
           test -f scripts/verify-apk.sh
